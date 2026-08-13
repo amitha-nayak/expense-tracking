@@ -63,7 +63,22 @@
 </head>
 <body class="min-h-screen p-4 md:p-8">
 
-    <div class="max-w-6xl mx-auto space-y-6">
+    <!-- Login Screen -->
+    <div id="loginContainer" class="max-w-md mx-auto mt-20 card p-8 text-center hidden flex-col items-center justify-center">
+        <div class="w-16 h-16 bg-wedding-blush/30 rounded-full flex items-center justify-center mb-6 mx-auto">
+            <i class="ph ph-rings text-3xl text-wedding-charcoal"></i>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-wedding-charcoal mb-2">Welcome Back</h1>
+        <p class="text-wedding-textMuted mb-8 text-sm">Enter the shared password to manage your budget</p>
+        
+        <input type="password" id="sharedPassword" placeholder="Enter Password" onkeydown="if(event.key === 'Enter') window.checkPassword()" class="w-full px-4 py-3 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage text-center mb-4 tracking-widest text-lg">
+        <button onclick="window.checkPassword()" class="w-full bg-wedding-charcoal hover:bg-black text-white font-medium py-3 px-4 rounded-md transition duration-200 shadow-sm">
+            Unlock Tracker
+        </button>
+    </div>
+
+    <!-- Main App Content (Hidden until logged in) -->
+    <div id="appContainer" class="max-w-6xl mx-auto space-y-6 hidden">
         
         <!-- Header -->
         <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
@@ -73,7 +88,7 @@
             </div>
             
             <div class="card px-6 py-4 flex flex-wrap items-center gap-4 bg-white">
-                <!-- NEW: Sync Status Indicator -->
+                <!-- Sync Status Indicator -->
                 <div id="syncStatus" class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-gray-100 hidden sm:flex" title="Database Connection Status">
                     <div class="w-2 h-2 rounded-full bg-gray-400" id="syncDot"></div>
                     <span class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider" id="syncText">Connecting</span>
@@ -82,6 +97,7 @@
                 <button onclick="window.exportToCSV()" class="text-sm font-medium text-wedding-sage hover:text-wedding-charcoal transition-colors border border-wedding-sage hover:border-wedding-charcoal px-3 py-1.5 rounded flex items-center gap-2">
                     <i class="ph ph-download-simple"></i> Export CSV
                 </button>
+                
                 <div class="hidden sm:block h-8 w-px bg-wedding-border mx-2"></div>
                 <div class="flex items-center gap-4">
                     <label for="totalBudgetInput" class="text-sm font-semibold uppercase tracking-wider text-wedding-textMuted">Total Budget</label>
@@ -269,8 +285,8 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // --- Firebase Configuration ---
         const appId = 'wedding-tracker-app';
@@ -331,17 +347,82 @@
             initCharts();
             
             if (auth) {
-                try {
-                    // Connect to your custom Firebase using Anonymous Authentication
-                    window.updateSyncStatus('connecting');
-                    const userCredential = await signInAnonymously(auth);
-                    currentUserId = userCredential.user.uid;
-                    subscribeToCloudData();
-                } catch (error) {
-                    console.error("Authentication failed:", error);
-                    window.updateSyncStatus('error');
-                    showCustomMessage("Authentication Failed", "Could not connect to your Firebase project. Please make sure Anonymous Sign-in is enabled in your Firebase console.");
+                // Listen for auth state changes
+                onAuthStateChanged(auth, (user) => {
+                    const isUnlocked = localStorage.getItem('wedding_unlocked') === 'true';
+                    const loginContainer = document.getElementById('loginContainer');
+                    const appContainer = document.getElementById('appContainer');
+
+                    if (user && isUnlocked) {
+                        // User is logged in and unlocked
+                        currentUserId = user.uid;
+                        loginContainer.classList.add('hidden');
+                        loginContainer.classList.remove('flex');
+                        appContainer.classList.remove('hidden');
+                        
+                        subscribeToCloudData();
+                    } else {
+                        // User is logged out or locked
+                        currentUserId = null;
+                        appContainer.classList.add('hidden');
+                        loginContainer.classList.remove('hidden');
+                        loginContainer.classList.add('flex');
+                        
+                        // Cleanup connections
+                        if (budgetUnsubscribe) budgetUnsubscribe();
+                        if (expensesUnsubscribe) expensesUnsubscribe();
+                    }
+                });
+            }
+        };
+
+        // --- Auth Functions ---
+        window.checkPassword = async function() {
+            const input = document.getElementById('sharedPassword').value;
+            const btn = document.querySelector('#loginContainer button');
+            const originalText = btn.innerText;
+            
+            btn.innerText = "Checking...";
+            btn.disabled = true;
+
+            try {
+                // 1. Sign in anonymously to get database read access
+                await signInAnonymously(auth); 
+                
+                // 2. Fetch the password from Firestore
+                const securityRef = doc(db, 'artifacts', appId, 'public', 'data', 'global_settings', 'security');
+                const securitySnap = await getDoc(securityRef);
+                
+                let realPassword = "wedding2026"; // Default fallback if document doesn't exist yet
+                
+                if (securitySnap.exists() && securitySnap.data().password) {
+                    realPassword = securitySnap.data().password;
+                } else {
+                    // First run: save the default password to Firestore so you can easily edit it later
+                    await setDoc(securityRef, { password: realPassword }, { merge: true });
                 }
+
+                // 3. Verify input against the database password
+                if (input === realPassword) {
+                    localStorage.setItem('wedding_unlocked', 'true');
+                    currentUserId = auth.currentUser.uid;
+                    
+                    document.getElementById('loginContainer').classList.add('hidden');
+                    document.getElementById('loginContainer').classList.remove('flex');
+                    document.getElementById('appContainer').classList.remove('hidden');
+                    
+                    subscribeToCloudData();
+                } else {
+                    await signOut(auth); // Disconnect if the password is wrong
+                    showCustomMessage("Incorrect Password", "The password you entered is incorrect. Please try again.");
+                    document.getElementById('sharedPassword').value = '';
+                }
+            } catch (error) {
+                console.error("Login failed:", error);
+                showCustomMessage("Connection Error", "Could not connect to Firebase to verify the password.");
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
             }
         };
 
