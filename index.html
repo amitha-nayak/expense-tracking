@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wedding Expense Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Phosphor Icons for elegant icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Montserrat', 'sans-serif'],
+                    },
+                    colors: {
+                        wedding: {
+                            sage: '#8c9a8c',
+                            blush: '#e8d5d1',
+                            cream: '#f9f6f0',
+                            charcoal: '#333333',
+                            border: '#d1d5db',
+                            textMuted: '#6b7280'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f9f6f0;
+            color: #333333;
+        }
+        /* Custom scrollbar for a cleaner look */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8; 
+        }
+        
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            border: 1px solid #f0f0f0;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold tracking-tight text-wedding-charcoal">Wedding Budget</h1>
+                <p class="text-wedding-textMuted mt-1">Manage your expenses securely in the cloud</p>
+            </div>
+            
+            <div class="card px-6 py-4 flex flex-wrap items-center gap-4 bg-white">
+                <!-- NEW: Sync Status Indicator -->
+                <div id="syncStatus" class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-gray-100 hidden sm:flex" title="Database Connection Status">
+                    <div class="w-2 h-2 rounded-full bg-gray-400" id="syncDot"></div>
+                    <span class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider" id="syncText">Connecting</span>
+                </div>
+
+                <button onclick="window.exportToCSV()" class="text-sm font-medium text-wedding-sage hover:text-wedding-charcoal transition-colors border border-wedding-sage hover:border-wedding-charcoal px-3 py-1.5 rounded flex items-center gap-2">
+                    <i class="ph ph-download-simple"></i> Export CSV
+                </button>
+                <div class="hidden sm:block h-8 w-px bg-wedding-border mx-2"></div>
+                <div class="flex items-center gap-4">
+                    <label for="totalBudgetInput" class="text-sm font-semibold uppercase tracking-wider text-wedding-textMuted">Total Budget</label>
+                    <div class="relative">
+                        <span class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500">₹</span>
+                        <input type="number" id="totalBudgetInput" 
+                               class="pl-8 pr-4 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage w-32 font-medium" 
+                               placeholder="0.00" onchange="window.updateTotalBudget()">
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dashboard Charts area -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            
+            <!-- Budget Overview Card -->
+            <div class="card p-6 flex flex-col items-center justify-center relative">
+                <h3 class="text-xs font-semibold uppercase tracking-widest text-wedding-textMuted absolute top-6 left-6">Budget Spent</h3>
+                <div class="w-32 h-32 mt-6">
+                    <canvas id="budgetChart"></canvas>
+                </div>
+                <div class="mt-4 text-center">
+                    <p id="totalSpentDisplay" class="text-2xl font-bold text-wedding-charcoal">₹0.00</p>
+                    <p class="text-sm text-wedding-textMuted">Total Spent</p>
+                </div>
+            </div>
+
+            <!-- Paid vs Unpaid Card -->
+            <div class="card p-6 flex flex-col items-center justify-center relative">
+                <h3 class="text-xs font-semibold uppercase tracking-widest text-wedding-textMuted absolute top-6 left-6">Paid vs. Unpaid</h3>
+                 <div class="w-32 h-32 mt-6">
+                    <canvas id="paidUnpaidChart"></canvas>
+                </div>
+                <div class="mt-4 flex gap-6 w-full justify-center text-sm">
+                    <div class="text-center">
+                         <p id="totalPaidDisplay" class="font-bold text-wedding-sage">₹0.00</p>
+                         <p class="text-wedding-textMuted text-xs">Paid</p>
+                    </div>
+                     <div class="text-center">
+                         <p id="totalUnpaidDisplay" class="font-bold text-red-400">₹0.00</p>
+                         <p class="text-wedding-textMuted text-xs">Unpaid</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Spend by Category Card -->
+             <div class="card p-6 flex flex-col items-center justify-center relative md:col-span-2 lg:col-span-1">
+                <h3 class="text-xs font-semibold uppercase tracking-widest text-wedding-textMuted absolute top-6 left-6">Spend by Category</h3>
+                <div class="w-40 h-40 mt-6 flex-grow flex items-center justify-center">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Entry and Table Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- Form Area (Left side on desktop) -->
+            <div class="card p-6 lg:col-span-1 h-fit sticky top-6">
+                <h2 class="text-lg font-semibold mb-6 flex items-center gap-2">
+                    <i class="ph ph-plus-circle text-wedding-sage text-xl"></i>
+                    Add Expense
+                </h2>
+                
+                <form id="expenseForm" class="space-y-4" onsubmit="window.handleFormSubmit(event)">
+                    
+                    <div>
+                        <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1">Description</label>
+                        <input type="text" id="descInput" required
+                               class="w-full px-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1">Total Amount (₹)</label>
+                        <div class="relative">
+                             <span class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500">₹</span>
+                            <input type="number" id="amountInput" step="0.01" required
+                                   class="w-full pl-8 pr-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage" oninput="window.syncFormPaidStatus()">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4 mt-4">
+                        <div>
+                            <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1">Total Paid (₹)</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500">₹</span>
+                                <input type="number" id="amountPaidInput" step="0.01" value="0"
+                                       class="w-full pl-8 pr-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage" oninput="window.syncFormPaidStatus('amount')">
+                            </div>
+                        </div>
+                        
+                        <!-- Checkbox for Paid status -->
+                        <div class="flex items-center gap-2 mt-5 p-2 bg-wedding-cream rounded-md border border-wedding-border/50">
+                            <input type="checkbox" id="paidInput" onchange="window.syncFormPaidStatus('checkbox')"
+                                   class="w-5 h-5 text-wedding-sage border-gray-300 rounded focus:ring-wedding-sage accent-wedding-sage cursor-pointer">
+                            <label for="paidInput" class="text-sm font-medium text-wedding-charcoal cursor-pointer select-none">Fully Paid?</label>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1 mt-4">Category</label>
+                        <select id="categoryInput" class="w-full px-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage bg-white">
+                            <option value="Venue">Venue</option>
+                            <option value="Catering">Catering</option>
+                            <option value="Attire & Beauty">Attire & Beauty</option>
+                            <option value="Photography">Photography & Video</option>
+                            <option value="Decor & Florals">Decor & Florals</option>
+                            <option value="Invites">Invites & Stationery</option>
+                            <option value="Misc">Miscellaneous</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1 mt-4">Paid By</label>
+                        <input type="text" id="paidByInput" placeholder="e.g., Ella, Carly, Parents"
+                               class="w-full px-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-wedding-textMuted uppercase mb-1">Notes</label>
+                        <textarea id="notesInput" rows="2"
+                                  class="w-full px-3 py-2 border border-wedding-border rounded-md focus:outline-none focus:ring-2 focus:ring-wedding-sage resize-none"></textarea>
+                    </div>
+
+                    <button type="submit" 
+                            class="w-full bg-wedding-charcoal hover:bg-black text-white font-medium py-3 px-4 rounded-md transition duration-200 mt-6 shadow-sm">
+                        Save Expense
+                    </button>
+                </form>
+            </div>
+
+            <!-- Table Area (Right side on desktop) -->
+            <div class="card overflow-hidden lg:col-span-2 flex flex-col">
+                <div class="bg-wedding-blush/30 px-6 py-4 border-b border-wedding-border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <h2 class="text-sm font-semibold uppercase tracking-widest text-wedding-charcoal flex items-center gap-3">
+                        Expense List
+                        <span id="itemCount" class="bg-white text-xs px-2 py-1 rounded-full text-wedding-textMuted font-normal border border-wedding-border/50">0 Items</span>
+                    </h2>
+                    
+                    <div class="flex items-center gap-2">
+                        <label for="hidePaidToggle" class="text-xs font-medium text-wedding-charcoal cursor-pointer select-none">Hide Fully Paid</label>
+                        <div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" id="hidePaidToggle" onchange="window.toggleFilter()" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer transition-transform duration-200 ease-in-out"/>
+                            <label for="hidePaidToggle" class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                        <style>
+                            .toggle-checkbox:checked { right: 0; border-color: #8c9a8c; }
+                            .toggle-checkbox:checked + .toggle-label { background-color: #8c9a8c; }
+                            .toggle-checkbox { right: 50%; border-color: #d1d5db; }
+                        </style>
+                    </div>
+                </div>
+                
+                <div class="overflow-x-auto flex-grow">
+                    <table class="w-full text-left border-collapse min-w-[900px]">
+                        <thead>
+                            <tr class="bg-gray-50/50 border-b border-wedding-border text-xs uppercase tracking-wider text-wedding-textMuted">
+                                <th class="p-4 font-medium">Description</th>
+                                <th class="p-4 font-medium">Category</th>
+                                <th class="p-4 font-medium text-right">Total Cost</th>
+                                <th class="p-4 font-medium text-right">Total Paid</th>
+                                <th class="p-4 font-medium text-right">Amount Due</th>
+                                <th class="p-4 font-medium text-center">Paid?</th>
+                                <th class="p-4 font-medium">Paid By</th>
+                                <th class="p-4 font-medium">Notes</th>
+                                <th class="p-4 font-medium text-center">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="expenseTableBody" class="divide-y divide-wedding-border text-sm">
+                            <!-- Rows will be injected here by JS -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Empty State -->
+                <div id="emptyState" class="hidden flex-col items-center justify-center p-12 text-wedding-textMuted">
+                    <i class="ph ph-receipt text-4xl mb-3 text-wedding-border"></i>
+                    <p>No expenses added yet.</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Configuration ---
+        const appId = 'wedding-tracker-app';
+        const firebaseConfig = {
+            apiKey: "AIzaSyDRzIaElnHLA8DYZvOFSoL_slsQ2e4FMNM",
+            authDomain: "wedding-expense-tracker-45cfd.firebaseapp.com",
+            projectId: "wedding-expense-tracker-45cfd",
+            storageBucket: "wedding-expense-tracker-45cfd.firebasestorage.app",
+            messagingSenderId: "195554599607",
+            appId: "1:195554599607:web:3f0e7787974a2228492332"
+        };
+        
+        let app, db, auth;
+        try {
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+        } catch (e) {
+            console.error("Firebase initialization failed:", e);
+        }
+
+        // --- State Management ---
+        let expenses = [];
+        let totalBudget = 0;
+        let hideFullyPaid = false;
+        let currentUserId = null;
+        let expensesUnsubscribe = null;
+        let budgetUnsubscribe = null;
+        
+        // Chart instances
+        let budgetChartInstance = null;
+        let paidUnpaidChartInstance = null;
+        let categoryChartInstance = null;
+
+        // --- NEW: Sync Status Updater ---
+        window.updateSyncStatus = function(status) {
+            const dot = document.getElementById('syncDot');
+            const text = document.getElementById('syncText');
+            if (!dot || !text) return;
+            
+            if (status === 'connected') {
+                dot.className = 'w-2 h-2 rounded-full bg-green-500 shadow-[0_0_6px_rgba(34,197,94,0.6)]';
+                text.className = 'text-[10px] font-semibold text-green-600 uppercase tracking-wider';
+                text.textContent = 'Live';
+            } else if (status === 'error') {
+                dot.className = 'w-2 h-2 rounded-full bg-red-500';
+                text.className = 'text-[10px] font-semibold text-red-600 uppercase tracking-wider';
+                text.textContent = 'Error';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-gray-400';
+                text.className = 'text-[10px] font-semibold text-gray-500 uppercase tracking-wider';
+                text.textContent = 'Connecting';
+            }
+        };
+
+        // --- Initialization ---
+        window.onload = async function() {
+            initCharts();
+            
+            if (auth) {
+                try {
+                    // Connect to your custom Firebase using Anonymous Authentication
+                    window.updateSyncStatus('connecting');
+                    const userCredential = await signInAnonymously(auth);
+                    currentUserId = userCredential.user.uid;
+                    subscribeToCloudData();
+                } catch (error) {
+                    console.error("Authentication failed:", error);
+                    window.updateSyncStatus('error');
+                    showCustomMessage("Authentication Failed", "Could not connect to your Firebase project. Please make sure Anonymous Sign-in is enabled in your Firebase console.");
+                }
+            }
+        };
+
+        // --- Cloud Data Sync ---
+        function subscribeToCloudData() {
+            if (!currentUserId || !db) return;
+
+            window.updateSyncStatus('connecting');
+
+            // 1. Subscribe to Budget settings (Public Shared Path)
+            const budgetRef = doc(db, 'artifacts', appId, 'public', 'data', 'global_settings', 'budget');
+            budgetUnsubscribe = onSnapshot(budgetRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    totalBudget = docSnap.data().total || 0;
+                    document.getElementById('totalBudgetInput').value = totalBudget;
+                }
+                updateDashboard();
+                window.updateSyncStatus('connected');
+            }, (error) => {
+                console.error("Error fetching budget:", error);
+                window.updateSyncStatus('error');
+            });
+
+            // 2. Subscribe to Expenses Collection (Public Shared Path)
+            const expensesRef = collection(db, 'artifacts', appId, 'public', 'data', 'global_expenses');
+            expensesUnsubscribe = onSnapshot(expensesRef, (snapshot) => {
+                expenses = [];
+                snapshot.forEach((docSnap) => {
+                    expenses.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                
+                // Sort by creation time to maintain list order
+                expenses.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                updateUI();
+                window.updateSyncStatus('connected');
+            }, (error) => {
+                console.error("Error fetching expenses:", error);
+                window.updateSyncStatus('error');
+                showCustomMessage("Sync Error", "Failed to load data. The browser preview environment may be blocking the connection.");
+            });
+        }
+
+        // --- Core Logic (Exposed to Window for HTML Handlers) ---
+        window.updateTotalBudget = async function() {
+            const inputVal = document.getElementById('totalBudgetInput').value;
+            totalBudget = parseFloat(inputVal) || 0;
+            
+            if (currentUserId && db) {
+                const budgetRef = doc(db, 'artifacts', appId, 'public', 'data', 'global_settings', 'budget');
+                await setDoc(budgetRef, { total: totalBudget });
+            }
+            updateDashboard(); // Optimistic UI update
+        };
+
+        window.syncFormPaidStatus = function(source) {
+            const totalCost = parseFloat(document.getElementById('amountInput').value) || 0;
+            const paidInput = document.getElementById('paidInput');
+            const amountPaidInput = document.getElementById('amountPaidInput');
+
+            if (source === 'checkbox') {
+                amountPaidInput.value = paidInput.checked ? totalCost : 0;
+            } else {
+                const amountPaid = parseFloat(amountPaidInput.value) || 0;
+                paidInput.checked = (amountPaid >= totalCost && totalCost > 0);
+            }
+        };
+
+        window.toggleFilter = function() {
+            hideFullyPaid = document.getElementById('hidePaidToggle').checked;
+            updateUI();
+        };
+
+        window.handleFormSubmit = async function(e) {
+            e.preventDefault();
+            
+            const desc = document.getElementById('descInput').value.trim();
+            const category = document.getElementById('categoryInput').value;
+            const amount = parseFloat(document.getElementById('amountInput').value) || 0;
+            const amountPaid = parseFloat(document.getElementById('amountPaidInput').value) || 0;
+            const isPaid = document.getElementById('paidInput').checked;
+            const paidBy = document.getElementById('paidByInput').value.trim() || '';
+            const notes = document.getElementById('notesInput').value.trim();
+
+            if (!desc || !currentUserId || !db) return;
+
+            const newExpense = {
+                description: desc,
+                category: category,
+                amount: amount,
+                amountPaid: amountPaid,
+                isPaid: isPaid,
+                paidBy: paidBy,
+                notes: notes,
+                createdAt: Date.now()
+            };
+
+            try {
+                // Add directly to shared cloud database
+                const expensesRef = collection(db, 'artifacts', appId, 'public', 'data', 'global_expenses');
+                await addDoc(expensesRef, newExpense);
+                
+                e.target.reset();
+                document.getElementById('amountPaidInput').value = "0"; 
+                document.getElementById('descInput').focus();
+            } catch (error) {
+                console.error("Error saving expense: ", error);
+            }
+        };
+
+        window.deleteExpense = async function(id) {
+            if (!currentUserId || !db) return;
+            try {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'global_expenses', id));
+            } catch (error) {
+                console.error("Error deleting expense: ", error);
+            }
+        };
+        
+        window.updateExpenseField = async function(id, field, value) {
+            if (!currentUserId || !db) return;
+            
+            const expense = expenses.find(exp => exp.id === id);
+            if(!expense) return;
+
+            let updates = {};
+            if (field === 'amountPaid') {
+                const numValue = parseFloat(value) || 0;
+                updates.amountPaid = numValue;
+                updates.isPaid = (numValue >= expense.amount && expense.amount > 0);
+            } else if (field === 'isPaid') {
+                updates.isPaid = value;
+                updates.amountPaid = value ? expense.amount : 0;
+            } else {
+                updates[field] = value;
+            }
+
+            try {
+                // Sync the specific field change up to the cloud
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'global_expenses', id), updates);
+            } catch (error) {
+                console.error("Error updating expense: ", error);
+            }
+        };
+
+        window.exportToCSV = function() {
+            if (expenses.length === 0) {
+                showCustomMessage("Nothing to Export", "Add some expenses first before exporting!");
+                return;
+            }
+            
+            const headers = ['Description', 'Category', 'Total Cost', 'Total Paid', 'Amount Due', 'Fully Paid', 'Paid By', 'Notes'];
+            const csvRows = [headers.join(',')];
+            
+            expenses.forEach(exp => {
+                const due = Math.max(0, exp.amount - (exp.amountPaid || 0));
+                
+                // Escape quotes and commas for safe CSV formatting
+                const escapeCSV = (str) => `"${(str || '').toString().replace(/"/g, '""')}"`;
+                
+                const row = [
+                    escapeCSV(exp.description),
+                    escapeCSV(exp.category),
+                    exp.amount || 0,
+                    exp.amountPaid || 0,
+                    due,
+                    exp.isPaid ? 'Yes' : 'No',
+                    escapeCSV(exp.paidBy),
+                    escapeCSV(exp.notes)
+                ];
+                csvRows.push(row.join(','));
+            });
+            
+            const csvString = csvRows.join('\n');
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.setAttribute('href', url);
+            a.setAttribute('download', 'wedding_expenses.csv');
+            a.style.visibility = 'hidden';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        };
+
+        // Custom Message Box (Replacing native alerts for better UI)
+        function showCustomMessage(title, message) {
+            if (document.getElementById('customModal')) return;
+            
+            const modalHTML = `
+                <div id="customModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
+                    <div class="bg-white rounded-xl shadow-xl max-w-sm w-full p-6 text-center">
+                        <h3 class="text-lg font-bold text-gray-900 mb-2">${title}</h3>
+                        <p class="text-gray-600 mb-6 text-sm">${message}</p>
+                        <button onclick="document.getElementById('customModal').remove()" class="w-full bg-wedding-charcoal text-white rounded-md py-2 font-medium hover:bg-black transition-colors">Okay</button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHTML);
+        }
+
+        // --- UI Updates ---
+        function updateUI() {
+            renderTable();
+            updateDashboard();
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('expenseTableBody');
+            const emptyState = document.getElementById('emptyState');
+            const itemCount = document.getElementById('itemCount');
+            
+            tbody.innerHTML = '';
+            
+            const visibleExpenses = hideFullyPaid ? expenses.filter(exp => !exp.isPaid) : expenses;
+            itemCount.textContent = `${visibleExpenses.length} Item${visibleExpenses.length !== 1 ? 's' : ''}`;
+
+            if (visibleExpenses.length === 0) {
+                emptyState.classList.remove('hidden');
+                emptyState.classList.add('flex');
+                if(expenses.length === 0) {
+                     emptyState.querySelector('p').textContent = "No expenses added yet.";
+                } else {
+                     emptyState.querySelector('p').textContent = "All displayed items are fully paid.";
+                }
+            } else {
+                emptyState.classList.add('hidden');
+                emptyState.classList.remove('flex');
+
+                visibleExpenses.forEach(exp => {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50 transition-colors group';
+                    
+                    const currencyFormatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+                    const formattedAmount = currencyFormatter.format(exp.amount);
+                    const formattedPaid = currencyFormatter.format(exp.amountPaid || 0);
+                    const formattedDue = currencyFormatter.format(Math.max(0, exp.amount - (exp.amountPaid || 0)));
+                    
+                    const checkedState = exp.isPaid ? 'checked' : '';
+                    
+                    row.innerHTML = `
+                        <td class="p-4 font-medium text-wedding-charcoal align-top min-w-[150px] pt-5">${exp.description}</td>
+                        <td class="p-4 text-wedding-textMuted text-xs align-top pt-5"><span class="bg-gray-100 px-2 py-1 rounded-full">${exp.category}</span></td>
+                        <td class="p-4 text-right tabular-nums align-top whitespace-nowrap pt-5">${formattedAmount}</td>
+                        <td class="p-4 text-right tabular-nums align-top pt-4">
+                            <input type="number" value="${exp.amountPaid || 0}" onchange="window.updateExpenseField('${exp.id}', 'amountPaid', this.value)" 
+                                   class="w-24 bg-transparent border-b border-transparent hover:border-wedding-border focus:border-wedding-sage focus:outline-none focus:bg-white px-2 py-1 rounded text-right transition-colors text-wedding-sage font-medium">
+                        </td>
+                        <td class="p-4 text-right tabular-nums font-medium align-top whitespace-nowrap pt-5 ${exp.amount - exp.amountPaid > 0 ? 'text-red-400' : 'text-wedding-textMuted'}">${formattedDue}</td>
+                        <td class="p-4 text-center align-top pt-5">
+                            <input type="checkbox" ${checkedState} onchange="window.updateExpenseField('${exp.id}', 'isPaid', this.checked)"
+                                   class="w-4 h-4 text-wedding-sage border-gray-300 rounded focus:ring-wedding-sage accent-wedding-sage cursor-pointer">
+                        </td>
+                        <td class="p-4 align-top min-w-[120px] max-w-[200px] pt-4">
+                            <div contenteditable="true" 
+                                 onblur="window.updateExpenseField('${exp.id}', 'paidBy', this.innerText)"
+                                 class="w-full min-h-[32px] bg-transparent border-b border-transparent hover:border-wedding-border focus:border-wedding-sage focus:outline-none focus:bg-white px-2 py-1 -ml-2 rounded transition-colors text-wedding-textMuted empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 cursor-text break-words whitespace-pre-wrap" 
+                                 data-placeholder="e.g., Ella">${exp.paidBy || ''}</div>
+                        </td>
+                        <td class="p-4 align-top min-w-[200px] max-w-[400px] pt-4">
+                            <div contenteditable="true" 
+                                 onblur="window.updateExpenseField('${exp.id}', 'notes', this.innerText)"
+                                 class="w-full min-h-[32px] bg-transparent border-b border-transparent hover:border-wedding-border focus:border-wedding-sage focus:outline-none focus:bg-white px-2 py-1 -ml-2 rounded transition-colors text-wedding-textMuted empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 cursor-text break-words whitespace-pre-wrap" 
+                                 data-placeholder="Add note...">${exp.notes || ''}</div>
+                        </td>
+                        <td class="p-4 text-center align-top pt-4">
+                            <button onclick="window.deleteExpense('${exp.id}')" class="text-gray-400 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 mt-1">
+                                <i class="ph ph-trash text-lg"></i>
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+        }
+
+        function initCharts() {
+            Chart.defaults.font.family = "'Montserrat', sans-serif";
+            Chart.defaults.color = '#6b7280';
+            Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(51, 51, 51, 0.9)';
+            Chart.defaults.plugins.tooltip.padding = 10;
+            Chart.defaults.plugins.tooltip.cornerRadius = 8;
+            
+            const ctxBudget = document.getElementById('budgetChart').getContext('2d');
+            budgetChartInstance = new Chart(ctxBudget, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Spent', 'Remaining'],
+                    datasets: [{ data: [0, 100], backgroundColor: ['#8c9a8c', '#f0f0f0'], borderWidth: 0, cutout: '75%' }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, animation: { animateScale: true } }
+            });
+
+            const ctxPaid = document.getElementById('paidUnpaidChart').getContext('2d');
+            paidUnpaidChartInstance = new Chart(ctxPaid, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Paid', 'Unpaid'],
+                    datasets: [{ data: [0, 0], backgroundColor: ['#8c9a8c', '#e8d5d1'], borderWidth: 0, cutout: '75%' }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+
+            const ctxCategory = document.getElementById('categoryChart').getContext('2d');
+            categoryChartInstance = new Chart(ctxCategory, {
+                type: 'pie',
+                data: {
+                    labels: [],
+                    datasets: [{ data: [], backgroundColor: ['#8c9a8c', '#e8d5d1', '#d4a373', '#ccd5ae', '#e9edc9', '#fefae0', '#faedcb'], borderWidth: 2, borderColor: '#ffffff' }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 12, usePointStyle: true, font: {size: 10} } } } }
+            });
+        }
+
+        function updateDashboard() {
+            let totalSpent = 0;
+            let totalPaid = 0;
+            let totalUnpaid = 0;
+            const categoryTotals = {};
+
+            expenses.forEach(exp => {
+                totalSpent += exp.amount;
+                const paid = exp.amountPaid || 0;
+                const unpaid = Math.max(0, exp.amount - paid);
+                
+                totalPaid += paid;
+                totalUnpaid += unpaid;
+
+                if (exp.amount > 0) {
+                    const cat = exp.category || 'Misc';
+                    categoryTotals[cat] = (categoryTotals[cat] || 0) + exp.amount;
+                }
+            });
+
+            const remainingBudget = Math.max(0, totalBudget - totalSpent);
+            const currencyFormatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+            
+            document.getElementById('totalSpentDisplay').textContent = currencyFormatter.format(totalSpent);
+            document.getElementById('totalPaidDisplay').textContent = currencyFormatter.format(totalPaid);
+            document.getElementById('totalUnpaidDisplay').textContent = currencyFormatter.format(totalUnpaid);
+
+            if (totalBudget <= 0) {
+                 budgetChartInstance.data.datasets[0].data = [0, 1];
+                 budgetChartInstance.data.datasets[0].backgroundColor = ['#8c9a8c', '#f0f0f0'];
+            } else {
+                budgetChartInstance.data.datasets[0].data = [totalSpent, remainingBudget];
+                budgetChartInstance.data.datasets[0].backgroundColor = totalSpent > totalBudget ? ['#ef4444', '#f0f0f0'] : ['#5F7182', '#f0f0f0'];
+            }
+            budgetChartInstance.update();
+
+            if (totalPaid === 0 && totalUnpaid === 0) {
+                paidUnpaidChartInstance.data.datasets[0].data = [0, 1];
+                paidUnpaidChartInstance.data.datasets[0].backgroundColor = ['#e5e7eb', '#e5e7eb'];
+            } else {
+                paidUnpaidChartInstance.data.datasets[0].data = [totalPaid, totalUnpaid];
+                paidUnpaidChartInstance.data.datasets[0].backgroundColor = ['#d8c3c1', '#f0f0f0']; 
+            }
+            paidUnpaidChartInstance.update();
+
+            const labels = Object.keys(categoryTotals);
+            const data = Object.values(categoryTotals);
+            
+            if (labels.length === 0) {
+                 categoryChartInstance.data.labels = ['No Data'];
+                 categoryChartInstance.data.datasets[0].data = [1];
+                 categoryChartInstance.data.datasets[0].backgroundColor = ['#f3f4f6'];
+            } else {
+                categoryChartInstance.data.labels = labels;
+                categoryChartInstance.data.datasets[0].data = data;
+                categoryChartInstance.data.datasets[0].backgroundColor = ['#8c9a8c', '#e8d5d1', '#d4a373', '#ccd5ae', '#e9edc9', '#fefae0', '#faedcb'];
+            }
+            categoryChartInstance.update();
+        }
+    </script>
+</body>
+</html>
